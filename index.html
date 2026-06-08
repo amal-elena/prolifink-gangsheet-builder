@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prolifink Gang Sheet Builder — Local Demo</title>
+<script src="https://cdn.jsdelivr.net/npm/fabric@5.3.0/dist/fabric.min.js"></script>
+<style>
+  :root {
+    --bg:#0f1115; --panel:#1a1d24; --line:#2a2f3a;
+    --ink:#e9ecf1; --mute:#9aa3b2; --accent:#ff6b35; --ok:#3ddc97; --warn:#ffb454; --err:#ff5c5c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+  .app { display:grid; grid-template-columns: 320px 1fr 320px; height:100vh; }
+  .panel { background:var(--panel); border-right:1px solid var(--line); overflow-y:auto; padding:16px; }
+  .panel.right { border-right:none; border-left:1px solid var(--line); }
+  .stage { display:flex; align-items:center; justify-content:center; overflow:auto; padding:24px; background:#0a0b0e; }
+  h1 { font-size:15px; margin:0 0 4px; letter-spacing:.02em; }
+  h2 { font-size:11px; text-transform:uppercase; color:var(--mute); margin:18px 0 8px; letter-spacing:.08em; }
+  .sub { color:var(--mute); font-size:12px; margin-bottom:14px; }
+  label { display:block; font-size:12px; color:var(--mute); margin:8px 0 4px; }
+  select, input[type=number], input[type=text] {
+    width:100%; background:#0f1218; color:var(--ink); border:1px solid var(--line); border-radius:6px;
+    padding:8px 10px; font:inherit;
+  }
+  button {
+    width:100%; background:#262b36; color:var(--ink); border:1px solid var(--line);
+    border-radius:6px; padding:9px 10px; font:inherit; cursor:pointer; margin-top:6px;
+  }
+  button:hover { background:#2f3543; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.primary:hover { background:#ff7d4e; }
+  button.ghost { background:transparent; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .row { display:flex; gap:8px; }
+  .row > * { flex:1; }
+  .price { font-size:32px; font-weight:700; letter-spacing:-.02em; }
+  .tier { font-size:12px; color:var(--mute); }
+  .badge { display:inline-block; padding:2px 6px; border-radius:4px; background:#262b36; font-size:11px; color:var(--mute); margin-right:4px;}
+  .warn { color:var(--warn); }
+  .err { color:var(--err); }
+  .ok { color:var(--ok); }
+  canvas { background:#fff; box-shadow:0 0 0 1px var(--line), 0 20px 60px rgba(0,0,0,.5); }
+  .canvas-wrap { position:relative; }
+  .canvas-wrap .meta { position:absolute; top:-22px; left:0; font-size:11px; color:var(--mute); }
+  .file-list { font-size:12px; color:var(--mute); max-height:200px; overflow-y:auto; margin-top:8px; }
+  .file-list .item { display:flex; justify-content:space-between; padding:4px 6px; border-radius:4px; }
+  .file-list .item:hover { background:#262b36; color:var(--ink); }
+  .hint { font-size:11px; color:var(--mute); margin-top:6px; line-height:1.45; }
+  .footer { font-size:11px; color:var(--mute); margin-top:24px; padding-top:12px; border-top:1px solid var(--line); }
+  .warning-box { background:#3a2a18; border:1px solid #6a4a20; color:var(--warn); padding:8px 10px; border-radius:6px; font-size:12px; margin-top:10px; }
+  .pricing-edit { font-family: ui-monospace, Menlo, monospace; font-size:11px; min-height:140px; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- LEFT PANEL: SETUP -->
+  <aside class="panel">
+    <h1>Prolifink Gang Sheet Builder</h1>
+    <div class="sub">Local demo · steps §1–4 · placeholder pricing</div>
+
+    <h2>Sheet size</h2>
+    <select id="sizeSel">
+      <option value="22x12">Small — 22 × 12 in</option>
+      <option value="22x24">Medium — 22 × 24 in</option>
+      <option value="22x36">Large — 22 × 36 in</option>
+      <option value="22x60" selected>XL — 22 × 60 in (standard)</option>
+    </select>
+
+    <h2>Add artwork</h2>
+    <input type="file" id="fileInput" accept="image/png,image/jpeg,image/svg+xml" multiple>
+    <div class="hint">PNG / JPG / SVG. Transparent PNG recommended for DTF.<br>HEIC from iPhone is not supported — convert to PNG first.</div>
+    <div id="uploadStatus" class="hint" style="margin-top:6px;"></div>
+
+    <h2>Tools</h2>
+    <div class="row">
+      <button id="duplicateBtn">Duplicate</button>
+      <button id="deleteBtn">Delete</button>
+    </div>
+    <button id="autoArrangeBtn" class="primary">⚡ Auto-arrange</button>
+    <label style="margin-top:10px;"><input type="checkbox" id="snapToggle" checked> Snap to 0.25" grid</label>
+
+    <h2>Files on sheet</h2>
+    <div id="fileList" class="file-list"><div class="hint">No artwork added yet.</div></div>
+
+    <div class="footer">
+      Demo build · 2026-06-08 · Fabric.js<br>
+      Not connected to Shopify or storage yet (§5–8 of spec).
+    </div>
+  </aside>
+
+  <!-- CENTER: CANVAS -->
+  <main class="stage">
+    <div class="canvas-wrap">
+      <div class="meta" id="canvasMeta">22 × 60 in · 1 px ≈ 0.1 in (preview)</div>
+      <canvas id="c"></canvas>
+    </div>
+  </main>
+
+  <!-- RIGHT PANEL: PRICING + EXPORT -->
+  <aside class="panel right">
+    <h2>Quantity</h2>
+    <input type="number" id="qty" value="1" min="1" max="999">
+
+    <h2>Price</h2>
+    <div class="price" id="priceDisplay">$0.00</div>
+    <div class="tier" id="tierDisplay">—</div>
+    <div class="hint" id="priceBreakdown" style="margin-top:8px;"></div>
+
+    <div class="warning-box" id="pricingWarning">
+      ⚠ Placeholder pricing. Real numbers pending Sevan's pricing-model spreadsheet (§9).
+    </div>
+
+    <h2>Pricing config (live)</h2>
+    <textarea id="pricingEdit" class="pricing-edit" spellcheck="false"></textarea>
+    <button id="applyPricing" class="ghost">Apply</button>
+
+    <h2>File validation</h2>
+    <div id="validation" class="hint">Add artwork to see DPI / bounds checks.</div>
+
+    <h2>Export</h2>
+    <button id="exportBtn" class="primary">⬇ Export 300 DPI PNG</button>
+    <div class="hint" id="exportHint">
+      Renders at true sheet size (e.g. XL = 6600 × 18000 px).<br>
+      Large exports may take 5–30 seconds in browser.
+    </div>
+
+    <h2>Shopify hand-off</h2>
+    <button id="shopifyBtn" disabled>Add to cart (not wired)</button>
+    <div class="hint">Stub — will call <code>/cart/add.js</code> with file URL + line-item props (§7).</div>
+  </aside>
+
+</div>
+
+<script>
+/* =========================================================================
+   PROLIFINK GANG SHEET BUILDER — LOCAL DEMO
+   Implements spec §1–4: canvas, upload, drag/resize/rotate, auto-nest,
+   pricing engine with cost-floor clamp, 300 DPI PNG export.
+   Spec: ../Gangsheet_Builder_BUILD_SPEC.md
+   ========================================================================= */
+
+const SHEET_SIZES = {
+  '22x12': { w: 22, h: 12, label: 'Small' },
+  '22x24': { w: 22, h: 24, label: 'Medium' },
+  '22x36': { w: 22, h: 36, label: 'Large' },
+  '22x60': { w: 22, h: 60, label: 'XL' },
+};
+
+const EXPORT_DPI = 300;
+const PREVIEW_TARGET_LONGEST_PX = 720; // canvas display size — fits XL on screen
+
+// Placeholder pricing — replace from Sevan's spreadsheet (§3, §9).
+let PRICING = {
+  currency: 'CAD',
+  sizes: {
+    '22x60': { base: 25.00, cost_floor: 15.00 },
+    '22x36': { base: 18.00, cost_floor: 11.00 },
+    '22x24': { base: 13.00, cost_floor: 8.00  },
+    '22x12': { base: 8.00,  cost_floor: 5.00  }
+  },
+  volume_breaks: [
+    { min_qty: 1,  multiplier: 1.00 },
+    { min_qty: 5,  multiplier: 0.90 },
+    { min_qty: 10, multiplier: 0.80 }
+  ],
+  artwork_prep_fee: 0.00,
+  min_order_value: 0.00
+};
+
+let currentSize = '22x60';
+let pxPerInch = 12;        // preview scale (recomputed per size)
+let snapEnabled = true;
+const SNAP_INCHES = 0.25;
+
+const canvas = new fabric.Canvas('c', { backgroundColor: '#ffffff', preserveObjectStacking: true });
+
+function setSize(sizeKey) {
+  currentSize = sizeKey;
+  const s = SHEET_SIZES[sizeKey];
+  pxPerInch = Math.floor(PREVIEW_TARGET_LONGEST_PX / Math.max(s.w, s.h));
+  canvas.setWidth(s.w * pxPerInch);
+  canvas.setHeight(s.h * pxPerInch);
+  document.getElementById('canvasMeta').textContent =
+    `${s.w} × ${s.h} in · 1 in = ${pxPerInch}px (preview) · ${s.w*EXPORT_DPI}×${s.h*EXPORT_DPI}px at export`;
+  drawGrid();
+  canvas.requestRenderAll();
+  updatePrice();
+  validateAll();
+}
+
+function drawGrid() {
+  // Fabric backgroundColor draws white; we'll add a faint grid via overlay
+  const s = SHEET_SIZES[currentSize];
+  const gridImg = document.createElement('canvas');
+  gridImg.width = s.w * pxPerInch;
+  gridImg.height = s.h * pxPerInch;
+  const ctx = gridImg.getContext('2d');
+  ctx.strokeStyle = '#eaeaea';
+  ctx.lineWidth = 1;
+  for (let i = 1; i < s.w; i++) {
+    const x = i * pxPerInch;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, gridImg.height); ctx.stroke();
+  }
+  for (let i = 1; i < s.h; i++) {
+    const y = i * pxPerInch;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(gridImg.width, y); ctx.stroke();
+  }
+  canvas.setOverlayImage(gridImg.toDataURL(), () => canvas.requestRenderAll());
+}
+
+// -------- Upload handling --------
+const statusEl = () => document.getElementById('uploadStatus');
+function setStatus(msg, cls) {
+  const el = statusEl();
+  el.innerHTML = msg ? `<span class="${cls||''}">${msg}</span>` : '';
+}
+
+document.getElementById('fileInput').addEventListener('change', e => {
+  const files = Array.from(e.target.files);
+  setStatus(`Loading ${files.length} file${files.length>1?'s':''}…`);
+  Promise.allSettled(files.map(loadFile)).then(results => {
+    const failed = results.filter(r => r.status === 'rejected');
+    const ok = results.length - failed.length;
+    if (failed.length === 0) {
+      setStatus(`✓ ${ok} loaded.`, 'ok');
+    } else {
+      const msgs = failed.map(r => r.reason).join('<br>');
+      setStatus(`${ok ? '✓ '+ok+' loaded. ' : ''}<br><span class="err">✕ ${failed.length} failed:</span><br>${msgs}`, '');
+    }
+  });
+  e.target.value = '';
+});
+
+function loadFile(file) {
+  return new Promise((resolve, reject) => {
+    const MAX_MB = 25;
+    if (file.size > MAX_MB * 1024 * 1024) {
+      return reject(`${file.name}: too large (${(file.size/1024/1024).toFixed(1)} MB > ${MAX_MB} MB)`);
+    }
+    // Reject HEIC/HEIF (iPhone default — browsers can't decode)
+    const lname = file.name.toLowerCase();
+    if (lname.endsWith('.heic') || lname.endsWith('.heif') || file.type === 'image/heic' || file.type === 'image/heif') {
+      return reject(`${file.name}: HEIC/HEIF not supported — export as PNG or JPG first.`);
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(`${file.name}: could not read file.`);
+    reader.onload = ev => {
+      const dataUrl = ev.target.result;
+      try {
+        if (file.type === 'image/svg+xml' || lname.endsWith('.svg')) {
+          fabric.loadSVGFromString(atob(dataUrl.split(',')[1]), (objects, options) => {
+            if (!objects || !objects.length) return reject(`${file.name}: SVG contained no drawable elements.`);
+            const grp = fabric.util.groupSVGElements(objects, options);
+            placeObject(grp, file.name, null, null);
+            resolve();
+          });
+        } else {
+          // Probe with a plain Image first so we get a clean error path
+          const probe = new Image();
+          probe.onerror = () => reject(`${file.name}: browser could not decode this image.`);
+          probe.onload = () => {
+            if (!probe.naturalWidth || !probe.naturalHeight) {
+              return reject(`${file.name}: image has zero dimensions.`);
+            }
+            fabric.Image.fromURL(dataUrl, img => {
+              if (!img || !img.width) return reject(`${file.name}: Fabric could not load image.`);
+              placeObject(img, file.name, probe.naturalWidth, probe.naturalHeight);
+              resolve();
+            }, { crossOrigin: 'anonymous' });
+          };
+          probe.src = dataUrl;
+        }
+      } catch (err) {
+        reject(`${file.name}: ${err.message}`);
+      }
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function placeObject(obj, name, naturalW, naturalH) {
+  // default size: scale so longest edge is 4" on the sheet
+  const maxIn = 4;
+  const objW = obj.width * (obj.scaleX || 1);
+  const objH = obj.height * (obj.scaleY || 1);
+  const longest = Math.max(objW, objH);
+  const scale = (maxIn * pxPerInch) / longest;
+  obj.set({
+    left: 20, top: 20,
+    scaleX: (obj.scaleX || 1) * scale,
+    scaleY: (obj.scaleY || 1) * scale,
+    cornerColor: '#ff6b35', borderColor: '#ff6b35', transparentCorners: false,
+  });
+  obj.prolifinkMeta = { name, naturalW, naturalH };
+  canvas.add(obj);
+  canvas.setActiveObject(obj);
+  refreshFileList();
+  validateAll();
+}
+
+// -------- Snap to grid --------
+canvas.on('object:moving', e => {
+  if (!snapEnabled) return;
+  const snap = SNAP_INCHES * pxPerInch;
+  e.target.set({
+    left: Math.round(e.target.left / snap) * snap,
+    top: Math.round(e.target.top / snap) * snap,
+  });
+});
+canvas.on('object:modified', validateAll);
+canvas.on('object:added', validateAll);
+canvas.on('object:removed', () => { refreshFileList(); validateAll(); });
+
+document.getElementById('snapToggle').addEventListener('change', e => snapEnabled = e.target.checked);
+
+document.getElementById('duplicateBtn').onclick = () => {
+  const active = canvas.getActiveObject();
+  if (!active) return;
+  active.clone(clone => {
+    clone.set({ left: active.left + 20, top: active.top + 20 });
+    clone.prolifinkMeta = { ...active.prolifinkMeta };
+    canvas.add(clone);
+    canvas.setActiveObject(clone);
+    refreshFileList();
+  });
+};
+document.getElementById('deleteBtn').onclick = () => {
+  canvas.getActiveObjects().forEach(o => canvas.remove(o));
+  canvas.discardActiveObject();
+  canvas.requestRenderAll();
+};
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Delete' || e.key === 'Backspace') && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+    document.getElementById('deleteBtn').click();
+  }
+});
+
+// -------- Auto-nest: shelf packing, first-fit-decreasing by height --------
+document.getElementById('autoArrangeBtn').onclick = () => {
+  const objs = canvas.getObjects().slice();
+  if (!objs.length) return;
+  const sheet = SHEET_SIZES[currentSize];
+  const W = sheet.w * pxPerInch;
+  const H = sheet.h * pxPerInch;
+  const PAD = Math.max(2, Math.round(0.0625 * pxPerInch)); // ~1/16" gap
+
+  // measure bounding box of each object (axis-aligned, ignoring rotation for now)
+  const items = objs.map(o => {
+    const br = o.getBoundingRect(true);
+    return { obj: o, w: br.width, h: br.height };
+  });
+  items.sort((a, b) => b.h - a.h);
+
+  const shelves = []; // {y, h, x}
+  let overflow = false;
+  for (const it of items) {
+    let placed = false;
+    for (const sh of shelves) {
+      if (sh.x + it.w + PAD <= W && it.h <= sh.h) {
+        const br = it.obj.getBoundingRect(true);
+        it.obj.set({
+          left: it.obj.left + (sh.x - br.left),
+          top:  it.obj.top  + (sh.y - br.top),
+        });
+        it.obj.setCoords();
+        sh.x += it.w + PAD;
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) {
+      const newY = shelves.length ? shelves[shelves.length-1].y + shelves[shelves.length-1].h + PAD : 0;
+      if (newY + it.h > H) { overflow = true; continue; }
+      const sh = { y: newY, h: it.h, x: 0 };
+      const br = it.obj.getBoundingRect(true);
+      it.obj.set({
+        left: it.obj.left + (sh.x - br.left),
+        top:  it.obj.top  + (sh.y - br.top),
+      });
+      it.obj.setCoords();
+      sh.x = it.w + PAD;
+      shelves.push(sh);
+    }
+  }
+  canvas.requestRenderAll();
+  validateAll();
+  if (overflow) alert('Some artwork did not fit. Try a larger sheet, or shrink the artwork.');
+};
+
+// -------- Pricing engine --------
+function priceFor(sizeKey, qty) {
+  const cfg = PRICING.sizes[sizeKey];
+  if (!cfg) return { perSheet: 0, total: 0, tier: '—' };
+  // pick highest-qty volume_break that qty meets
+  const breaks = PRICING.volume_breaks.slice().sort((a,b) => a.min_qty - b.min_qty);
+  let activeBreak = breaks[0];
+  for (const b of breaks) if (qty >= b.min_qty) activeBreak = b;
+  let perSheet = cfg.base * activeBreak.multiplier;
+  let clamped = false;
+  if (cfg.cost_floor != null && perSheet < cfg.cost_floor) {
+    perSheet = cfg.cost_floor; clamped = true;
+  }
+  const subtotal = perSheet * qty + (PRICING.artwork_prep_fee || 0);
+  const total = Math.max(subtotal, PRICING.min_order_value || 0);
+  return {
+    perSheet, total,
+    tier: `Qty ${activeBreak.min_qty}+ · ${Math.round(activeBreak.multiplier*100)}% of base${clamped ? ' (clamped to cost floor)' : ''}`,
+    clamped,
+  };
+}
+
+function updatePrice() {
+  const qty = Math.max(1, parseInt(document.getElementById('qty').value || '1', 10));
+  const p = priceFor(currentSize, qty);
+  document.getElementById('priceDisplay').textContent = `$${p.total.toFixed(2)} ${PRICING.currency}`;
+  document.getElementById('tierDisplay').textContent = p.tier;
+  document.getElementById('priceBreakdown').innerHTML =
+    `<span class="badge">${qty} × $${p.perSheet.toFixed(2)}</span>` +
+    (PRICING.artwork_prep_fee ? `<span class="badge">+ prep $${PRICING.artwork_prep_fee.toFixed(2)}</span>` : '') +
+    (p.clamped ? `<span class="badge warn">cost-floor clamp</span>` : '');
+}
+document.getElementById('qty').addEventListener('input', updatePrice);
+
+// pricing editor
+document.getElementById('pricingEdit').value = JSON.stringify(PRICING, null, 2);
+document.getElementById('applyPricing').onclick = () => {
+  try {
+    PRICING = JSON.parse(document.getElementById('pricingEdit').value);
+    updatePrice();
+  } catch (e) { alert('Invalid JSON: ' + e.message); }
+};
+
+// -------- File list --------
+function refreshFileList() {
+  const list = document.getElementById('fileList');
+  const objs = canvas.getObjects();
+  if (!objs.length) { list.innerHTML = '<div class="hint">No artwork added yet.</div>'; return; }
+  list.innerHTML = objs.map((o, i) => {
+    const name = o.prolifinkMeta?.name || `Object ${i+1}`;
+    return `<div class="item"><span>${name}</span><span>${Math.round(o.getBoundingRect(true).width/pxPerInch*10)/10}×${Math.round(o.getBoundingRect(true).height/pxPerInch*10)/10}"</span></div>`;
+  }).join('');
+}
+
+// -------- File validation (§6) --------
+function validateAll() {
+  const objs = canvas.getObjects();
+  const div = document.getElementById('validation');
+  if (!objs.length) { div.innerHTML = '<span class="hint">Add artwork to see DPI / bounds checks.</span>'; return; }
+  const sheet = SHEET_SIZES[currentSize];
+  const W = sheet.w * pxPerInch, H = sheet.h * pxPerInch;
+  const issues = [];
+  let overlap = false;
+  objs.forEach(o => {
+    const br = o.getBoundingRect(true);
+    const name = o.prolifinkMeta?.name || 'item';
+    // DPI check: image's natural pixels per placed inch
+    const meta = o.prolifinkMeta || {};
+    if (meta.naturalW && meta.naturalH) {
+      const placedInchesW = br.width / pxPerInch;
+      const effectiveDpi = meta.naturalW / placedInchesW;
+      if (effectiveDpi < 300) {
+        issues.push(`<span class="warn">⚠ ${name}: ~${Math.round(effectiveDpi)} DPI at this size — may print blurry.</span>`);
+      }
+    }
+    // bounds check
+    if (br.left < 0 || br.top < 0 || br.left + br.width > W || br.top + br.height > H) {
+      issues.push(`<span class="err">✕ ${name}: extends past sheet edge.</span>`);
+    }
+  });
+  div.innerHTML = issues.length
+    ? issues.join('<br>')
+    : '<span class="ok">✓ All checks pass.</span>';
+}
+
+// -------- 300 DPI PNG export (§5) --------
+document.getElementById('exportBtn').onclick = async () => {
+  const sheet = SHEET_SIZES[currentSize];
+  const fullW = sheet.w * EXPORT_DPI;
+  const fullH = sheet.h * EXPORT_DPI;
+  const multiplier = EXPORT_DPI / pxPerInch;
+
+  const btn = document.getElementById('exportBtn');
+  btn.disabled = true; btn.textContent = `Rendering ${fullW}×${fullH}…`;
+
+  // temporarily hide grid overlay so export is clean transparent PNG
+  const overlay = canvas.overlayImage;
+  canvas.setOverlayImage(null, () => {});
+  const origBg = canvas.backgroundColor;
+  canvas.backgroundColor = null; // transparent
+
+  try {
+    await new Promise(r => setTimeout(r, 30)); // let render flush
+    const dataUrl = canvas.toDataURL({
+      format: 'png',
+      multiplier,
+      enableRetinaScaling: false,
+    });
+    const date = new Date().toISOString().slice(0,10);
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `prolifink_DEMO_${currentSize}_${date}.png`;
+    document.body.appendChild(a); a.click(); a.remove();
+  } catch (err) {
+    alert('Export failed: ' + err.message + '\n\nLikely browser memory limit on XL. Switch to server-side render or use a smaller sheet.');
+  } finally {
+    canvas.backgroundColor = origBg;
+    if (overlay) canvas.overlayImage = overlay;
+    canvas.requestRenderAll();
+    btn.disabled = false; btn.textContent = '⬇ Export 300 DPI PNG';
+  }
+};
+
+// -------- Boot --------
+document.getElementById('sizeSel').addEventListener('change', e => setSize(e.target.value));
+setSize('22x60');
+updatePrice();
+</script>
+</body>
+</html>
